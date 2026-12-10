@@ -2249,7 +2249,7 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
     </div>`;
 
   // ── クロス集計表の共通レンダラ ──
-  const crossTable = (data, label, mediaList = OPS_MEDIA) => {
+  const crossTable = (data, label, mediaList = OPS_MEDIA, activeFn = null) => {
     const totalsByMedia = {}; mediaList.forEach(m => totalsByMedia[m.id] = 0);
     let grand = 0;
     const rows = COMPANIES_ORDER.map(cid => {
@@ -2257,7 +2257,8 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
       const cells = mediaList.map(m => {
         const v = (data[cid] && data[cid][m.id]) || 0;
         rowTotal += v; totalsByMedia[m.id] += v; grand += v;
-        return `<td class="num${v === 0 ? ' zero' : ''}">${v}</td>`;
+        const off = activeFn && v === 0 && !activeFn(cid, m.id);
+        return `<td class="num${v === 0 && !(activeFn && !off) ? ' zero' : ''}${off ? ' inactive' : ''}"${off ? ' title="現在この媒体では稼働していません"' : ''}>${v}</td>`;
       }).join('');
       return `<tr><th>${companyName(cid)}</th>${cells}<td class="num total">${rowTotal}</td></tr>`;
     }).join('');
@@ -2270,6 +2271,15 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
       </table>`;
   };
   const POSTS_MEDIA = OPS_MEDIA.filter(m => m.id !== 'indeed');
+  // 稼働中（白）にする会社×媒体：オーナー指定（2026-12-10）。それ以外で応募0の欄はグレー
+  const ACTIVE_CELLS = {
+    sq: ['seniorjob', 'kyujinbox'], bg: ['kyujinbox'], nx: ['engage'],
+    st: ['indeed', 'kyujinbox'], bi: ['kyujinbox'],
+    nl: ['indeed', 'kyujinbox', 'engage'], sl: ['indeed', 'kyujinbox', 'engage'],
+    am: ['indeed', 'kyujinbox'], gp: ['indeed', 'kyujinbox'], jd: ['indeed', 'kyujinbox'],
+    pk: ['indeed', 'kyujinbox'], sr: ['indeed', 'kyujinbox'],
+  };
+  const isMediaActive = (cid, mid) => (ACTIVE_CELLS[cid] || []).includes(mid);
 
   let body = '';
 
@@ -2315,7 +2325,8 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
       </section>
       <section class="card">
         <h2>会社別 × 媒体別 新規応募数</h2>
-        ${crossTable(applicantsCross, '会社＼媒体')}
+        <p class="muted" style="margin:0 0 8px">グレーの欄：現在その会社では稼働していない媒体（応募が0件の欄のみ。応募がある欄は白）</p>
+        ${crossTable(applicantsCross, '会社＼媒体', OPS_MEDIA, isMediaActive)}
       </section>
       <section class="card">
         <h2>本日架電を行う件数（会社別）</h2>

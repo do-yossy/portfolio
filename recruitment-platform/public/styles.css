@@ -690,6 +690,7 @@ hr { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
 .cross-table tbody th { background:#f8fafc; text-align:left; font-weight:600; }
 .cross-table td.num { text-align:right; font-variant-numeric:tabular-nums; }
 .cross-table td.num.zero { color:#cbd5e1; }
+.cross-table td.inactive { background:#e5e7eb; color:#9ca3af; }
 .cross-table td.total, .cross-table .total { font-weight:700; background:#eff6ff; }
 .cross-table tfoot th, .cross-table tfoot td { background:#eff6ff; font-weight:700; }
 
