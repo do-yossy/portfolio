@@ -2277,7 +2277,7 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
     st: ['indeed', 'kyujinbox'], bi: ['kyujinbox'],
     nl: ['indeed', 'kyujinbox', 'engage'], sl: ['indeed', 'kyujinbox', 'engage'],
     am: ['indeed', 'kyujinbox'], gp: ['indeed', 'kyujinbox'], jd: ['indeed', 'kyujinbox'],
-    pk: ['indeed', 'kyujinbox'], sr: ['indeed', 'kyujinbox'],
+    pk: ['indeed', 'kyujinbox'], sr: ['indeed', 'kyujinbox'], yp: ['indeed'],
   };
   const isMediaActive = (cid, mid) => (ACTIVE_CELLS[cid] || []).includes(mid);
 
