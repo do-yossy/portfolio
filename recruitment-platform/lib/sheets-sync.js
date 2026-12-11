@@ -154,6 +154,16 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
         parts.push(`直近重複 ${otherIds.length + 1}件${datePart}`);
       }
 
+      // AM・STは「対応中」の人だけ重複扱い。①は対応中の相手がいる場合のみ、②（過去応募）は対応中の相手がいる場合のみ表示。
+      if (a.company === 'am' || a.company === 'st') {
+        if (otherIds.length > 0 && !otherIds.map(id => listById.get(id)).some(o => o && o.status === '対応中')) parts.length = 0;
+        let act = null;
+        if (a.normalized_phone) act = db.prepare(`SELECT status, last_called_at, applied_at FROM applicants WHERE normalized_phone=? AND normalized_phone!='' AND id!=? AND status='対応中' ORDER BY updated_at DESC LIMIT 1`).get(a.normalized_phone, a.id);
+        if (!act && a.normalized_email) act = db.prepare(`SELECT status, last_called_at, applied_at FROM applicants WHERE normalized_email=? AND normalized_email!='' AND id!=? AND status='対応中' ORDER BY updated_at DESC LIMIT 1`).get(a.normalized_email, a.id);
+        if (act) parts.push(`過去応募 最終対応:${(act.last_called_at || act.applied_at || '').slice(0, 10)} (対応中)`);
+        return parts.join(' / ');
+      }
+
       // ② 過去応募: アーカイブ済みレコードが存在する
       let pastRow = null;
       if (a.normalized_phone) {

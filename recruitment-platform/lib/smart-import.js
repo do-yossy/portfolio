@@ -100,7 +100,7 @@ async function smartImport({ sheets, deps, defaultCompany = 'sq', splitByCallCou
         ? { isImported: 0, appliedAt: today }
         : { isImported: 1, allowEmptyDate: true };
 
-      const dupId = await Applicants.findDuplicate(nPhone, nEmail);
+      const dupId = await Applicants.findDuplicate(nPhone, nEmail, currentCompany);
       if (dupId && fillMissing) {
         // 空欄補完モード: 既存レコードの空フィールドのみ更新（重複レコードは作らない）
         const changes = Applicants.fillMissingFields(dupId, mapped);

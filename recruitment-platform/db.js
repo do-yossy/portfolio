@@ -460,13 +460,16 @@ const Applicants = {
     db.prepare(`UPDATE applicants SET ${fields.join(', ')} WHERE id = ?`).run(...vals);
     return Applicants.findById(id);
   },
-  findDuplicate(nPhone, nEmail) {
+  // company が am / st の場合は「対応中」ステータスの既存レコードだけを重複とみなす（2026-12-11決定）。
+  //   対応中以外（不通・終了・過去応募リストなど）に同じ人がいても新規として扱う。
+  findDuplicate(nPhone, nEmail, company = null) {
+    const onlyActive = (company === 'am' || company === 'st') ? ` AND status = '対応中'` : '';
     if (nPhone) {
-      const r = db.prepare(`SELECT id FROM applicants WHERE normalized_phone = ? AND normalized_phone != '' LIMIT 1`).get(nPhone);
+      const r = db.prepare(`SELECT id FROM applicants WHERE normalized_phone = ? AND normalized_phone != ''${onlyActive} LIMIT 1`).get(nPhone);
       if (r) return r.id;
     }
     if (nEmail) {
-      const r = db.prepare(`SELECT id FROM applicants WHERE normalized_email = ? AND normalized_email != '' LIMIT 1`).get(nEmail);
+      const r = db.prepare(`SELECT id FROM applicants WHERE normalized_email = ? AND normalized_email != ''${onlyActive} LIMIT 1`).get(nEmail);
       if (r) return r.id;
     }
     return null;

@@ -1941,7 +1941,7 @@ tags: Googleしごと検索・求人媒体で求職者が検索するキーワ�
       if (!mapped.name || (!mapped.phone && !mapped.email)) { skipped++; skipReasons.push('名前/連絡先なし'); continue; }
       const nPhone = normalizePhone(mapped.phone);
       const nEmail = normalizeEmail(mapped.email);
-      const dupId = await Applicants.findDuplicate(nPhone, nEmail);
+      const dupId = await Applicants.findDuplicate(nPhone, nEmail, importCompany);
       if (dupId) {
         // 重複は昇格せず、架電リストに「重複」バッジ付きで表示する（アーカイブしない）
         await Applicants.create({ ...mapped, isImported: importCountNew ? 0 : 1, appliedAt: importCountNew ? todayJST : undefined, allowEmptyDate: !importCountNew, isArchived: 0, isDuplicate: 1, duplicateOfId: dupId, status: '重複' });
@@ -2143,6 +2143,11 @@ tags: Googleしごと検索・求人媒体で求職者が検索するキーワ�
       let originalId = null;
       if (p && phoneMap.has(p)) originalId = phoneMap.get(p);
       if (!originalId && e && emailMap.has(e)) originalId = emailMap.get(e);
+      // AM・STは「対応中」の人だけを重複扱い。元データが対応中でなければ新規として扱う。
+      if (originalId && (a.company === 'am' || a.company === 'st')) {
+        const o = Applicants.findById(originalId);
+        if (!o || o.status !== '対応中') originalId = null;
+      }
 
       if (originalId) {
         if (!a.is_duplicate) {
