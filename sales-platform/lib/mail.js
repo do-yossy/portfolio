@@ -59,9 +59,9 @@ https://www.social-quality.com/
 }
 
 // 社内向け：お問い合わせ内容の転送メール（LPフォーム→/api/contact 受信時）。
-//   宛先は INQUIRY_TO_EMAIL（未設定なら sq-support@social-quality.com）。Resend 未設定なら {skipped:true}。
+//   宛先は INQUIRY_TO_EMAIL（未設定なら sq-kanri@social-quality.com）。Resend 未設定なら {skipped:true}。
 function sendInquiryAlert({ inquiry = {}, dealId = '' } = {}) {
-  const to = process.env.INQUIRY_TO_EMAIL || 'sq-support@social-quality.com';
+  const to = process.env.INQUIRY_TO_EMAIL || 'sq-kanri@social-quality.com';
   const name = inquiry.お名前 || inquiry.会社名 || '（未入力）';
   const type = inquiry.依頼内容 || inquiry.type || '';
   const lines = Object.entries({
