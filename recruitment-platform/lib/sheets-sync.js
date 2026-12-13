@@ -62,6 +62,17 @@ function applicantToSheetRow(a, mediaLabel, companyLabel, dupInfo = '') {
   ].map(v => v == null ? '' : String(v));
 }
 
+// AM・STは別担当が「SV名乗り」で架電する。SV_FROM(JST)以降に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
+const SV_COMPANIES = new Set(['am', 'st']);
+const SV_FROM = '2026-12-14';
+const SV_TAB_SUFFIX = '_SV名乗り';
+function jstDate(a) {
+  const raw = String(a.created_at || '');
+  if (!raw) return '';
+  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : raw.replace(' ', 'T') + 'Z');
+  return isNaN(t) ? raw.slice(0, 10) : new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
 // DB → スプレッドシート（会社ごとタブ。重複を除き、未登録IDのみ追記）
 async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList, archived = false }) {
   const mediaLabel = id => { const m = mediaList.find(x => x.id === id); return m ? m.name : (id || '不明'); };
@@ -74,10 +85,17 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
   let count = 0, tabs = 0;
   const warnings = [];
   // 全員をシートに反映（重複・過去応募に関わらず除外しない）
+  const targets = [];
   for (const co of companies) {
+    const all = await Ops.listCalls({ company: co.id, archived });
+    const base = co.short || co.name || co.id;
+    if (SV_COMPANIES.has(co.id)) {
+      targets.push({ co, title: base, list: all.filter(a => jstDate(a) < SV_FROM) });
+      targets.push({ co, title: base + SV_TAB_SUFFIX, list: all.filter(a => jstDate(a) >= SV_FROM) });
+    } else targets.push({ co, title: base, list: all });
+  }
+  for (const { co, title, list } of targets) {
     const { db } = require('../db');
-    const list = (await Ops.listCalls({ company: co.id, archived }));
-    const title = co.short || co.name || co.id;
     // 保護シート（求職者管理など）には反映しない（会社タブ名が万一衝突しても書き込まない）
     if (PROTECTED_SHEETS.has(title)) continue;
     const props = await gsheets.ensureTab(title);
@@ -317,7 +335,10 @@ async function pullFromSheets({ gsheets, Ops, Applicants, Logs }) {
   for (const m of MEDIA) { mediaNameToId[m.name] = m.id; mediaNameToId[m.id] = m.id; }
   // タブ名→会社オブジェクトのマップ
   const tabToCompany = {};
-  for (const c of COMPANIES) { tabToCompany[c.short || c.name || c.id] = c; }
+  for (const c of COMPANIES) {
+    tabToCompany[c.short || c.name || c.id] = c;
+    if (SV_COMPANIES.has(c.id)) tabToCompany[(c.short || c.name || c.id) + SV_TAB_SUFFIX] = c;
+  }
 
   const companyTabs = new Set(Object.keys(tabToCompany));
   let updated = 0, created = 0, notFound = 0, scanned = 0, skippedTabs = [];
