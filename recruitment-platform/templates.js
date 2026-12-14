@@ -2325,10 +2325,8 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
         <div class="stat-card"><div class="stat-label">本日架電対象（全体）</div><div class="stat-value">${(todayTargets.total) || 0}</div></div>
       </section>
       <section class="stat-cards">
-        <div class="stat-card"><div class="stat-label">本日の新規応募 総数（実数）</div><div class="stat-value">${ages.total}</div></div>
-        <div class="stat-card"><div class="stat-label">見込み（63歳以下＋年齢不明）</div><div class="stat-value">${ages.under + ages.unknown}</div></div>
-        <div class="stat-card"><div class="stat-label">64歳以上</div><div class="stat-value">${ages.over}</div></div>
-        <div class="stat-card"><div class="stat-label">見込みのうち年齢不明</div><div class="stat-value">${ages.unknown}</div></div>
+        <div class="stat-card"><div class="stat-label">総数</div><div class="stat-value">${ages.total}</div></div>
+        <div class="stat-card"><div class="stat-label">見込み</div><div class="stat-value">${ages.under + ages.unknown}</div></div>
       </section>
       <section class="card">
         <h2>会社別 × 媒体別 新規応募数</h2>

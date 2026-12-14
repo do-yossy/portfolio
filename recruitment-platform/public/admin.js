@@ -1080,7 +1080,7 @@ function callImportModeHint() {
 }
 function ageLine(a) {
   if (!a) return '';
-  return `<p style="font-size:13px">👥 総数 <strong>${a.total}件</strong> ／ 見込み <strong>${a.under + a.unknown}件</strong>（63歳以下 ${a.under}件＋年齢不明 ${a.unknown}件） ／ 64歳以上 ${a.over}件</p>`;
+  return `<p style="font-size:13px">👥 総数 <strong>${a.total}件</strong> ／ 見込み <strong>${a.under + a.unknown}件</strong></p>`;
 }
 async function callDoImport() {
   const mode    = document.getElementById('ci-mode')?.value || 'insert';
