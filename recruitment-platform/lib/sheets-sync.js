@@ -66,6 +66,9 @@ function applicantToSheetRow(a, mediaLabel, companyLabel, dupInfo = '') {
 const SV_COMPANIES = new Set(['am', 'st']);
 const SV_FROM = '2026-12-14';
 const SV_TAB_SUFFIX = '_SV名乗り';
+// YPはタブを分けず、YPタブの中で、YP_COLOR_FROM(JST)以降に登録された応募者の行だけ色付けする（会社列D・名前列G）。
+const YP_COLOR_FROM = '2026-12-15';
+const YP_COLOR_COMPANY = 'yp';
 function jstDate(a) {
   const raw = String(a.created_at || '');
   if (!raw) return '';
@@ -211,6 +214,7 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
 
     // レイアウト再構築: ヘッダ → [媒体見出し → 応募者行] × 媒体
     const rows = [SHEET_HEADERS.slice()];
+    const ypColorRowIdx = [];
     const sectionRowIdx = [];
     const order = [...mediaList.map(m => m.id), '__other__'];
     for (const key of order) {
@@ -255,6 +259,7 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
           if (p.workHistory && String(p.workHistory).trim() && !String(row[SHEET_COL.workHistory] || '').trim())
             row[SHEET_COL.workHistory] = String(p.workHistory).trim();
         }
+        if (co.id === YP_COLOR_COMPANY && jstDate(a) >= YP_COLOR_FROM) ypColorRowIdx.push(rows.length);
         rows.push(row);
         count++;
       }
@@ -286,6 +291,16 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
       // 過去のpushで誤ってデータ行にオレンジが付いている場合のクリア
       if (gsheets.clearColumnDataBackground) {
         await gsheets.clearColumnDataBackground(props.sheetId, 16, SHEET_HEADERS.length - 1);
+      }
+      // YP: YP_COLOR_FROM(12/15)以降に登録された応募者の行だけ、会社列(D)・名前列(G)を薄いオレンジにする。
+      // 行が並び替わっても色が残らないよう、毎回、先に白にリセットする。
+      if (co.id === YP_COLOR_COMPANY && gsheets.setColumnDataBackground && gsheets.setRowsBackground) {
+        const white = { red: 1, green: 1, blue: 1 };
+        for (const c of [3, 6]) await gsheets.setColumnDataBackground(props.sheetId, c, c, white);
+        if (ypColorRowIdx.length) {
+          const orange = { red: 1, green: 0.88, blue: 0.7 };
+          for (const c of [3, 6]) await gsheets.setRowsBackground(props.sheetId, ypColorRowIdx, c, c, orange);
+        }
       }
       // 過去レイアウトの余分なプルダウン（応募日列など）を一度全クリアしてから必要な列だけ再設定
       if (gsheets.clearDataValidations) {

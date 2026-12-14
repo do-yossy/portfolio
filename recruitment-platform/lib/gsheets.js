@@ -473,7 +473,36 @@ async function writeSingleCell(title, row1based, col0based, value) {
   });
 }
 
+// 指定列のデータ行（row2以降）に背景色を付ける
+async function setColumnDataBackground(tabSheetId, startColIndex, endColIndex, bgColor) {
+  await api(`/${sheetId()}:batchUpdate`, {
+    method: 'POST',
+    body: { requests: [{
+      repeatCell: {
+        range: { sheetId: tabSheetId, startRowIndex: 1, startColumnIndex: startColIndex, endColumnIndex: endColIndex + 1 },
+        cell: { userEnteredFormat: { backgroundColor: bgColor } },
+        fields: 'userEnteredFormat.backgroundColor',
+      },
+    }] },
+  });
+}
+
+// 指定した行（0始まりのシート行番号）の指定列範囲に背景色を付ける
+async function setRowsBackground(tabSheetId, rowIdxList, startColIndex, endColIndex, bgColor) {
+  const requests = rowIdxList.map(r => ({
+    repeatCell: {
+      range: { sheetId: tabSheetId, startRowIndex: r, endRowIndex: r + 1, startColumnIndex: startColIndex, endColumnIndex: endColIndex + 1 },
+      cell: { userEnteredFormat: { backgroundColor: bgColor } },
+      fields: 'userEnteredFormat.backgroundColor',
+    },
+  }));
+  for (let i = 0; i < requests.length; i += 200) {
+    await api(`/${sheetId()}:batchUpdate`, { method: 'POST', body: { requests: requests.slice(i, i + 200) } });
+  }
+}
+
 module.exports = {
+  setColumnDataBackground, setRowsBackground,
   isConfigured, isPastConfigured, sheetUrl, pastSheetUrl, withSheetId, getAccessToken,
   getMeta, ensureTab, readValues, writeValues, appendValues, writeColumnFormulas,
   setDropdowns, styleHeader, styleSectionRows, colLetter, setStatusConditionalFormats,
