@@ -2328,6 +2328,7 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
         <div class="stat-card"><div class="stat-label">総数</div><div class="stat-value">${ages.total}</div></div>
         <div class="stat-card"><div class="stat-label">見込み</div><div class="stat-value">${ages.under + ages.unknown}</div></div>
       </section>
+      <p class="muted" style="margin:-4px 0 12px;font-size:12px">年齢は架電スプレッドシートの「年齢」列を読み取って判定（${ages.fromSheet || 0}／${ages.total}件）。未記入の分は生年月日から計算し、それも無ければ年齢不明＝見込みに含めます。</p>
       <section class="card">
         <h2>会社別 × 媒体別 新規応募数</h2>
         <p class="muted" style="margin:0 0 8px">グレーの欄：現在その会社では稼働していない媒体（応募が0件の欄のみ。応募がある欄は白）</p>

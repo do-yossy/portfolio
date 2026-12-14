@@ -655,6 +655,34 @@ function findChromePath() {
   return 'chrome'; // PATH 上にある場合のフォールバック
 }
 
+// 架電スプレッドシートの「年齢」列を読む（ID→年齢）。60秒キャッシュ。読めない時は null（DBの値で判定）。
+let _sheetAgeCache = { at: 0, map: null };
+async function sheetAgeMap() {
+  if (!gsheets.isConfigured()) return null;
+  if (_sheetAgeCache.map && Date.now() - _sheetAgeCache.at < 60000) return _sheetAgeCache.map;
+  try {
+    const { COMPANIES } = require('./db');
+    const tabs = new Set(COMPANIES.map(c => c.short || c.name || c.id));
+    const map = new Map();
+    const meta = await gsheets.getMeta();
+    for (const sh of (meta.sheets || [])) {
+      const title = sh.properties.title;
+      if (!tabs.has(title) && !title.endsWith('_SV名乗り')) continue;
+      const v = await gsheets.readValues(title);
+      const h = v[0] || [];
+      const ai = h.indexOf('年齢'), ii = h.indexOf('ID');
+      if (ai < 0 || ii < 0) continue;
+      for (let i = 1; i < v.length; i++) {
+        const id = (v[i] || [])[ii];
+        const n = parseInt((v[i] || [])[ai], 10);
+        if (id && n > 0 && n < 120) map.set(String(id), n);
+      }
+    }
+    _sheetAgeCache = { at: Date.now(), map };
+    return map;
+  } catch (e) { return null; }
+}
+
 // 新規応募者タブ統計
 async function opsNewStats({ applyOverride = false } = {}) {
   const { db, jstDayStartUtcISO, jstWeekStartUtcISO } = require('./db');
@@ -682,8 +710,15 @@ async function opsNewStats({ applyOverride = false } = {}) {
   }
   // 本日の新規応募の年齢内訳（63歳以下=架電の見込み）
   const { newAgeCount, addAge, resolveAge } = require('./lib/age-band');
+  // 年齢は架電スプレッドシートの「年齢」列を優先して読む。未記入はDBの生年月日・年齢欄で補う。
+  const sheetAges = await sheetAgeMap();
   const todayAges = newAgeCount();
-  for (const r of db.prepare(`SELECT age, birth_date FROM applicants WHERE is_archived = 0 AND applied_at >= ?`).all(today)) addAge(todayAges, resolveAge(r));
+  todayAges.fromSheet = 0;
+  for (const r of db.prepare(`SELECT id, age, birth_date FROM applicants WHERE is_archived = 0 AND applied_at >= ?`).all(today)) {
+    const sa = sheetAges ? sheetAges.get(String(r.id)) : undefined;
+    if (sa) todayAges.fromSheet++;
+    addAge(todayAges, sa || resolveAge(r));
+  }
   return { todayNew, weekNew, activeTotal, todayAges };
 }
 

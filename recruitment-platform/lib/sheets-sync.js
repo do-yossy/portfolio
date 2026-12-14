@@ -265,6 +265,26 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
       }
     }
 
+    // 生年月日が無い行は、シートに手入力された年齢を失わないよう、書き換え前のシートの値を引き継ぐ
+    try {
+      const prev = await gsheets.readValues(title);
+      const ph = prev[0] || [];
+      const pai = ph.indexOf('年齢'), pii = ph.indexOf('ID');
+      if (pai >= 0 && pii >= 0) {
+        const prevAge = new Map();
+        for (let i = 1; i < prev.length; i++) {
+          const n = parseInt((prev[i] || [])[pai], 10);
+          const pid = (prev[i] || [])[pii];
+          if (pid && n > 0) prevAge.set(String(pid), String(n));
+        }
+        for (let i = 1; i < rows.length; i++) {
+          if (String(rows[i][SHEET_COL.birth] || '').trim()) continue;
+          const rid = String(rows[i][SHEET_COL.id] || '');
+          if (!rows[i][SHEET_COL.age] && prevAge.has(rid)) rows[i][SHEET_COL.age] = prevAge.get(rid);
+        }
+      }
+    } catch (e) { warnings.push(`${title}: 既存の年齢の読み取り失敗 (${e.message || e})`); }
+
     // RAW モードで書き込む（日付・数値の自動変換を防ぐ）
     await gsheets.writeValues(title, rows);
 
@@ -272,6 +292,8 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
     if (rows.length > 1 && gsheets.writeColumnFormulas) {
       const formulas = Array.from({ length: rows.length - 1 }, (_, i) => {
         const r = i + 2; // シート行番号（1始まり、row1はヘッダ）
+        // 生年月日が無い行は、シートに手入力された年齢（DBへ同期済み）をそのまま残す
+        if (!String(rows[i + 1][SHEET_COL.birth] || '').trim()) return String(rows[i + 1][SHEET_COL.age] || '');
         return `=IF(J${r}<>"",IFERROR(DATEDIF(J${r},TODAY(),"Y"),IFERROR(DATEDIF(DATEVALUE(J${r}),TODAY(),"Y"),"")),"")`;
       });
       try { await gsheets.writeColumnFormulas(title, 10, 2, formulas); }
@@ -383,6 +405,7 @@ async function pullFromSheets({ gsheets, Ops, Applicants, Logs }) {
       gender:      fc('性別'),
       birthDate:   fc('生年月日'),
       age:         fc('年齢'),
+      age:         fc('年齢'),
       address:     fc('居住地'),
       currentJob:  fc('現在の職業'),
       jobTitle:    fc('求人タイトル'),
@@ -487,6 +510,14 @@ async function pullFromSheets({ gsheets, Ops, Applicants, Logs }) {
         if (Number.isFinite(sheetAge) && sheetAge > 0) {
           db.prepare('UPDATE applicants SET age=?, updated_at=? WHERE id=?')
             .run(sheetAge, new Date().toISOString(), id);
+        }
+      }
+      // 年齢をDBに同期（シートに手入力した年齢を取り込む。生年月日が空の行の年齢を同期で消さないため）
+      if (colIdx.age >= 0) {
+        const sheetAge = parseInt(row[colIdx.age], 10);
+        if (sheetAge > 0 && sheetAge < 120) {
+          db.prepare('UPDATE applicants SET age=?, updated_at=? WHERE id=? AND (age IS NULL OR age<>?)')
+            .run(sheetAge, new Date().toISOString(), id, sheetAge);
         }
       }
       // 性別をDBに同期（Indeedは性別なし→シートで手入力した値を取り込む）
