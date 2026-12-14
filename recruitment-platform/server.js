@@ -680,7 +680,11 @@ async function opsNewStats({ applyOverride = false } = {}) {
     }
     if (todayNew < 0) todayNew = 0;
   }
-  return { todayNew, weekNew, activeTotal };
+  // 本日の新規応募の年齢内訳（63歳以下=架電の見込み）
+  const { newAgeCount, addAge, resolveAge } = require('./lib/age-band');
+  const todayAges = newAgeCount();
+  for (const r of db.prepare(`SELECT age, birth_date FROM applicants WHERE is_archived = 0 AND applied_at >= ?`).all(today)) addAge(todayAges, resolveAge(r));
+  return { todayNew, weekNew, activeTotal, todayAges };
 }
 
 // SSE helpers
@@ -1934,6 +1938,7 @@ tags: Googleしごと検索・求人媒体で求職者が検索するキーワ�
     // importCountNew=true: 本日(JST)の新着として計上（applied_at=今日・架電リストへ）。
     //   既存（重複）が見つかった場合は重複登録せず本日の新着へ昇格する。
     let imported = 0, duplicates = 0, skipped = 0;
+    const ages = require('./lib/age-band').newAgeCount();
     const skipReasons = [];
     const todayJST = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     for (const row of rows) {
@@ -1948,14 +1953,14 @@ tags: Googleしごと検索・求人媒体で求職者が検索するキーワ�
         duplicates++;
       } else if (importCountNew) {
         await Applicants.create({ ...mapped, isImported: 0, appliedAt: todayJST, isArchived: 0 });
-        imported++;
+        imported++; require('./lib/age-band').addAge(ages, require('./lib/age-band').resolveAge(mapped));
       } else {
         await Applicants.create({ ...mapped, isImported: 1 });
-        imported++;
+        imported++; require('./lib/age-band').addAge(ages, require('./lib/age-band').resolveAge(mapped));
       }
     }
     await Logs.create('ops_csv_import', 'success', `${importCompany}/${importMedia}: ${imported}件取込・${duplicates}件重複${importCountNew ? '（本日の新着として計上）' : ''}`);
-    sendJSON(res, 200, { ok: true, imported, duplicates, skipped, skipReasons: skipReasons.slice(0, 5), rows: rows.length });
+    sendJSON(res, 200, { ok: true, imported, duplicates, skipped, skipReasons: skipReasons.slice(0, 5), rows: rows.length, ages });
     return;
   }
 

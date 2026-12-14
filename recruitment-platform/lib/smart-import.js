@@ -57,6 +57,8 @@ async function smartImport({ sheets, deps, defaultCompany = 'sq', splitByCallCou
   let toCallList = 0, toPast = 0;   // 振り分け結果（架電リスト / 過去リスト）
   const today = new Date().toISOString().slice(0, 10);   // 新着計上時の応募日
 
+  const { newAgeCount, addAge, resolveAge } = require('./age-band');
+  const ages = newAgeCount();
   const bump = (co, media, key) => {
     const k = `${co}/${media}`;
     if (!summary[k]) summary[k] = { imported: 0, duplicates: 0 };
@@ -112,7 +114,7 @@ async function smartImport({ sheets, deps, defaultCompany = 'sq', splitByCallCou
         duplicates++; toCallList++; bump(currentCompany, media, 'duplicates');
       } else {
         await Applicants.create({ ...mapped, ...newFields, isArchived: archived });
-        imported++; bump(currentCompany, media, 'imported');
+        imported++; bump(currentCompany, media, 'imported'); addAge(ages, resolveAge(mapped));
         if (archived) toPast++; else toCallList++;
       }
     }
@@ -125,7 +127,7 @@ async function smartImport({ sheets, deps, defaultCompany = 'sq', splitByCallCou
       (skippedSheets.length ? ` ※媒体不明でスキップ:${skippedSheets.join(',')}` : ''));
   }
 
-  return { imported, duplicates, skipped, filled, headerRows, summary, skippedSheets, toCallList, toPast };
+  return { imported, duplicates, skipped, filled, headerRows, summary, skippedSheets, toCallList, toPast, ages };
 }
 
 module.exports = { smartImport, mediaFromSheetName, companyFromHeaderText };

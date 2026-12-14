@@ -1078,6 +1078,10 @@ function callImportModeHint() {
   const cnRow = document.getElementById('ci-countnew-row');
   if (cnRow) cnRow.style.display = mode === 'update' ? 'none' : '';
 }
+function ageLine(a) {
+  if (!a) return '';
+  return `<p style="font-size:13px">👥 総数 <strong>${a.total}件</strong> ／ 見込み <strong>${a.under + a.unknown}件</strong>（63歳以下 ${a.under}件＋年齢不明 ${a.unknown}件） ／ 64歳以上 ${a.over}件</p>`;
+}
 async function callDoImport() {
   const mode    = document.getElementById('ci-mode')?.value || 'insert';
   const company = document.getElementById('ci-company').value;
@@ -1105,6 +1109,7 @@ async function callDoImport() {
     } else if (d.ok) {
       resultEl.innerHTML = `<p style="color:#16a34a">✅ ${d.imported}件取込・${d.duplicates}件重複` +
         (d.skipped ? `・${d.skipped}件スキップ` : '') + `（CSVの行数: ${d.rows}行）</p>` +
+        ageLine(d.ages) +
         (d.skipReasons?.length ? `<p style="color:#b45309;font-size:12px">スキップ理由: ${d.skipReasons.join('、')}</p>` : '');
       toast(`${d.imported}件取り込みました`, d.imported > 0 ? 'success' : 'warn');
       setTimeout(() => location.reload(), 1500);
@@ -1154,6 +1159,7 @@ async function callDoSmartImport() {
       ).join('');
       resultEl.innerHTML =
         `<p style="color:#16a34a">✅ 合計 ${d.imported}件取込・${d.duplicates}件重複${d.filled ? `・${d.filled}件空欄補完` : ''}</p>` +
+        ageLine(d.ages) +
         ((d.toCallList || d.toPast) ? `<p style="font-size:13px">📞 架電リスト: <strong>${d.toCallList}件</strong> ／ 📚 過去リスト: <strong>${d.toPast}件</strong></p>` : '') +
         (rows ? `<table style="font-size:12px;border-collapse:collapse;margin-top:6px"><thead><tr><th style="padding:2px 10px;text-align:left">会社/媒体</th><th style="padding:2px 10px">取込</th><th style="padding:2px 10px">重複</th></tr></thead><tbody>${rows}</tbody></table>` : '') +
         (d.skippedSheets?.length ? `<p style="color:#b45309;font-size:12px;margin-top:6px">媒体不明でスキップしたシート: ${d.skippedSheets.join('、')}</p>` : '');
