@@ -2183,8 +2183,8 @@ tags: Googleしごと検索・求人媒体で求職者が検索するキーワ�
       let originalId = null;
       if (p && phoneMap.has(p)) originalId = phoneMap.get(p);
       if (!originalId && e && emailMap.has(e)) originalId = emailMap.get(e);
-      // AM・STは「対応中」の人だけを重複扱い。元データが対応中でなければ新規として扱う。
-      if (originalId && (a.company === 'am' || a.company === 'st')) {
+      // 別担当の会社（ST・NL12/16〜・AM12/15まで）は「対応中」の人だけを重複扱い。元データが対応中でなければ新規として扱う。
+      if (originalId && require('./lib/other-staff').isActiveOnlyDup(a.company, require('./lib/other-staff').jstDate(a))) {
         const o = Applicants.findById(originalId);
         if (!o || o.status !== '対応中') originalId = null;
       }

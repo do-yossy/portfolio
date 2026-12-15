@@ -62,19 +62,14 @@ function applicantToSheetRow(a, mediaLabel, companyLabel, dupInfo = '') {
   ].map(v => v == null ? '' : String(v));
 }
 
-// AM・STは別担当が「SV名乗り」で架電する。SV_FROM(JST)以降に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
-const SV_COMPANIES = new Set(['am', 'st']);
-const SV_FROM = '2026-12-14';
+// 別担当が「SV名乗り」で架電する会社（12/14〜15はAM・ST、12/16〜はNL・ST）の、期間内に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
+// 対象の会社と期間は lib/other-staff.js（12/14〜15はAM・ST、12/16〜はNL・ST）。
+const { SV_COMPANIES, isSvTabDate, isActiveOnlyDup, jstDate: jstDateOf } = require('./other-staff');
 const SV_TAB_SUFFIX = '_SV名乗り';
 // YPはタブを分けず、YPタブの中で、YP_COLOR_FROM(JST)以降に登録された応募者の行だけ色付けする（会社列D・名前列G）。
 const YP_COLOR_FROM = '2026-12-15';
 const YP_COLOR_COMPANY = 'yp';
-function jstDate(a) {
-  const raw = String(a.created_at || '');
-  if (!raw) return '';
-  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : raw.replace(' ', 'T') + 'Z');
-  return isNaN(t) ? raw.slice(0, 10) : new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
-}
+const jstDate = jstDateOf;
 
 // DB → スプレッドシート（会社ごとタブ。重複を除き、未登録IDのみ追記）
 async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList, archived = false }) {
@@ -93,8 +88,8 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
     const all = await Ops.listCalls({ company: co.id, archived });
     const base = co.short || co.name || co.id;
     if (SV_COMPANIES.has(co.id)) {
-      targets.push({ co, title: base, list: all.filter(a => jstDate(a) < SV_FROM) });
-      targets.push({ co, title: base + SV_TAB_SUFFIX, list: all.filter(a => jstDate(a) >= SV_FROM) });
+      targets.push({ co, title: base, list: all.filter(a => !isSvTabDate(co.id, jstDate(a))) });
+      targets.push({ co, title: base + SV_TAB_SUFFIX, list: all.filter(a => isSvTabDate(co.id, jstDate(a))) });
     } else targets.push({ co, title: base, list: all });
   }
   for (const { co, title, list } of targets) {
@@ -175,8 +170,8 @@ async function pushToSheets({ gsheets, Ops, Logs, companies, statuses, mediaList
         parts.push(`直近重複 ${otherIds.length + 1}件${datePart}`);
       }
 
-      // AM・STは「対応中」の人だけ重複扱い。①は対応中の相手がいる場合のみ、②（過去応募）は対応中の相手がいる場合のみ表示。
-      if (a.company === 'am' || a.company === 'st') {
+      // 別担当の会社（AM12/15まで・ST・NL12/16から）は「対応中」の人だけ重複扱い。①は対応中の相手がいる場合のみ、②（過去応募）は対応中の相手がいる場合のみ表示。
+      if (isActiveOnlyDup(a.company, jstDate(a))) {
         if (otherIds.length > 0 && !otherIds.map(id => listById.get(id)).some(o => o && o.status === '対応中')) parts.length = 0;
         let act = null;
         if (a.normalized_phone) act = db.prepare(`SELECT status, last_called_at, applied_at FROM applicants WHERE normalized_phone=? AND normalized_phone!='' AND id!=? AND status='対応中' ORDER BY updated_at DESC LIMIT 1`).get(a.normalized_phone, a.id);

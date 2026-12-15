@@ -1,0 +1,28 @@
+'use strict';
+// 別担当（「SV名乗り」）が架電する会社と期間の取り決め。日付はすべてJST（from を含み、to は含まない）。
+//   2026-12-14〜12-15: AM・ST ／ 2026-12-16〜: NL・ST（AMはオーナー自身が架電に戻す）
+const SV_TAB = {
+  am: { from: '2026-12-14', to: '2026-12-16' },
+  st: { from: '2026-12-14' },
+  nl: { from: '2026-12-16' },
+};
+// 重複判定を「対応中」の人だけにする会社と期間（AMは12/16から通常の重複判定に戻す）
+const ACTIVE_DUP = {
+  am: { to: '2026-12-16' },
+  st: {},
+  nl: { from: '2026-12-16' },
+};
+const inRange = (r, ymd) => !!r && (!r.from || ymd >= r.from) && (!r.to || ymd < r.to);
+const todayJst = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+function jstDate(a) {
+  const raw = String((a && a.created_at) || '');
+  if (!raw) return '';
+  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : raw.replace(' ', 'T') + 'Z');
+  return isNaN(t) ? raw.slice(0, 10) : new Date(t + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+module.exports = {
+  SV_COMPANIES: new Set(Object.keys(SV_TAB)),
+  isSvTabDate: (company, ymd) => inRange(SV_TAB[company], ymd),
+  isActiveOnlyDup: (company, ymd = todayJst()) => inRange(ACTIVE_DUP[company], ymd),
+  jstDate, todayJst,
+};

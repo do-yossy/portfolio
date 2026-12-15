@@ -460,10 +460,10 @@ const Applicants = {
     db.prepare(`UPDATE applicants SET ${fields.join(', ')} WHERE id = ?`).run(...vals);
     return Applicants.findById(id);
   },
-  // company が am / st の場合は「対応中」ステータスの既存レコードだけを重複とみなす（2026-12-11決定）。
+  // 別担当の会社（lib/other-staff.js: STは12/11〜、AMは12/15まで、NLは12/16〜）は「対応中」ステータスの既存レコードだけを重複とみなす。
   //   対応中以外（不通・終了・過去応募リストなど）に同じ人がいても新規として扱う。
   findDuplicate(nPhone, nEmail, company = null) {
-    const onlyActive = (company === 'am' || company === 'st') ? ` AND status = '対応中'` : '';
+    const onlyActive = require('./lib/other-staff').isActiveOnlyDup(company) ? ` AND status = '対応中'` : '';
     if (nPhone) {
       const r = db.prepare(`SELECT id FROM applicants WHERE normalized_phone = ? AND normalized_phone != ''${onlyActive} LIMIT 1`).get(nPhone);
       if (r) return r.id;
