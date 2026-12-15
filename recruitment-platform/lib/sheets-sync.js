@@ -62,7 +62,7 @@ function applicantToSheetRow(a, mediaLabel, companyLabel, dupInfo = '') {
   ].map(v => v == null ? '' : String(v));
 }
 
-// 別担当が「SV名乗り」で架電する会社（12/14〜15はAM・ST、12/16〜はNL・ST）の、期間内に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
+// 別担当が「SV名乗り」で架電する会社（12/14〜15はAM・ST、12/16〜はST。NLはタブを分けない）の、期間内に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
 // 対象の会社と期間は lib/other-staff.js（12/14〜15はAM・ST、12/16〜はNL・ST）。
 const { SV_COMPANIES, isSvTabDate, isActiveOnlyDup, jstDate: jstDateOf } = require('./other-staff');
 const SV_TAB_SUFFIX = '_SV名乗り';
