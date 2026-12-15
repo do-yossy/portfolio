@@ -62,9 +62,9 @@ function applicantToSheetRow(a, mediaLabel, companyLabel, dupInfo = '') {
   ].map(v => v == null ? '' : String(v));
 }
 
-// 別担当が「SV名乗り」で架電する会社（12/14〜15はAM・ST、12/16〜はST。NLはタブを分けない）の、期間内に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
+// 別担当が「SV名乗り」で架電する会社（STのみ。AM・NLはタブを分けない）の、期間内に登録された応募者は、会社タブとは別の「〇〇_SV名乗り」タブに分けて保存する。
 // 対象の会社と期間は lib/other-staff.js（12/14〜15はAM・ST、12/16〜はNL・ST）。
-const { SV_COMPANIES, isSvTabDate, isActiveOnlyDup, jstDate: jstDateOf } = require('./other-staff');
+const { SV_COMPANIES, LEGACY_PULL_TABS, isSvTabDate, isActiveOnlyDup, jstDate: jstDateOf } = require('./other-staff');
 const SV_TAB_SUFFIX = '_SV名乗り';
 // YPはタブを分けず、YPタブの中で、YP_COLOR_FROM(JST)以降に登録された応募者の行だけ色付けする（会社列D・名前列G）。
 const YP_COLOR_FROM = '2026-12-15';
@@ -370,6 +370,7 @@ async function pullFromSheets({ gsheets, Ops, Applicants, Logs }) {
   for (const c of COMPANIES) {
     tabToCompany[c.short || c.name || c.id] = c;
     if (SV_COMPANIES.has(c.id)) tabToCompany[(c.short || c.name || c.id) + SV_TAB_SUFFIX] = c;
+    for (const suf of LEGACY_PULL_TABS[c.id] || []) tabToCompany[(c.short || c.name || c.id) + suf] = c;
   }
 
   const companyTabs = new Set(Object.keys(tabToCompany));
