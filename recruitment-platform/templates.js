@@ -2330,7 +2330,7 @@ function opsPage({ tab = 'posts', co = 'sq', posts = [], postsCross = {}, applic
       </section>
       <p class="muted" style="margin:-4px 0 12px;font-size:12px">年齢は架電スプレッドシートの「年齢」列を読み取って判定（${ages.fromSheet || 0}／${ages.total}件）。未記入の分は生年月日から計算し、それも無ければ年齢不明＝見込みに含めます。</p>
       <section class="card">
-        <h2>会社別 × 媒体別 新規応募数</h2>
+        <h2>会社別 × 媒体別 新規応募数 <span style="font-size:14px;font-weight:normal;color:#475569">${(() => { const d = new Date(Date.now() + 9 * 3600 * 1000); return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}（${'日月火水木金土'[d.getUTCDay()]}）`; })()} 分</span></h2>
         <p class="muted" style="margin:0 0 8px">グレーの欄：現在その会社では稼働していない媒体（応募が0件の欄のみ。応募がある欄は白）</p>
         ${crossTable(applicantsCross, '会社＼媒体', OPS_MEDIA, isMediaActive)}
       </section>
