@@ -664,6 +664,7 @@ async function sheetAgeMap() {
     const { COMPANIES } = require('./db');
     const tabs = new Set(COMPANIES.map(c => c.short || c.name || c.id));
     const map = new Map();
+    map.dupIds = new Set(); // シートの「対応状況」(V列)が「重複」のID
     const meta = await gsheets.getMeta();
     for (const sh of (meta.sheets || [])) {
       const title = sh.properties.title;
@@ -672,8 +673,10 @@ async function sheetAgeMap() {
       const h = v[0] || [];
       const ai = h.indexOf('年齢'), ii = h.indexOf('ID');
       if (ai < 0 || ii < 0) continue;
+      let si = h.indexOf('対応状況'); if (si < 0) si = 21; // V列
       for (let i = 1; i < v.length; i++) {
         const id = (v[i] || [])[ii];
+        if (id && String((v[i] || [])[si] || '').trim() === '重複') map.dupIds.add(String(id));
         const n = parseInt((v[i] || [])[ai], 10);
         if (id && n > 0 && n < 120) map.set(String(id), n);
       }
@@ -714,10 +717,25 @@ async function opsNewStats({ applyOverride = false } = {}) {
   const sheetAges = await sheetAgeMap();
   const todayAges = newAgeCount();
   todayAges.fromSheet = 0;
-  for (const r of db.prepare(`SELECT id, age, birth_date FROM applicants WHERE is_archived = 0 AND applied_at >= ?`).all(today)) {
+  // 見込み: 同じ人（電話番号またはメールが一致）が本日複数応募している場合は1人だけ数える。
+  // シートV列「対応状況」=重複 の人は見込みから外す（シートが読めない時だけDBの重複の印で代用）。
+  // 総数・年齢の内訳は応募件数のまま。見込みだけを人単位にする。
+  todayAges.prospects = 0;
+  const seenPerson = new Set();
+  const { ageBand } = require('./lib/age-band');
+  for (const r of db.prepare(`SELECT id, age, birth_date, normalized_phone, normalized_email, is_duplicate, status FROM applicants WHERE is_archived = 0 AND applied_at >= ? ORDER BY applied_at, id`).all(today)) {
     const sa = sheetAges ? sheetAges.get(String(r.id)) : undefined;
     if (sa) todayAges.fromSheet++;
-    addAge(todayAges, sa || resolveAge(r));
+    const age = sa || resolveAge(r);
+    addAge(todayAges, age);
+    const band = ageBand(age);
+    if (band === 'under' || band === 'unknown') {
+      if (sheetAges && sheetAges.dupIds ? sheetAges.dupIds.has(String(r.id)) : (r.is_duplicate || r.status === '重複')) continue;
+      const keys = [r.normalized_phone && 'p:' + r.normalized_phone, r.normalized_email && 'e:' + r.normalized_email].filter(Boolean);
+      if (keys.length && keys.some(k => seenPerson.has(k))) { keys.forEach(k => seenPerson.add(k)); continue; }
+      keys.forEach(k => seenPerson.add(k));
+      todayAges.prospects++;
+    }
   }
   return { todayNew, weekNew, activeTotal, todayAges };
 }
