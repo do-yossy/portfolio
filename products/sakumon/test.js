@@ -6,6 +6,7 @@ import worker, { legalOpen } from './src/worker.js';
 import { COMPANY, legalMissing } from './src/company.js';
 import { tokushohoPage, termsPage, privacyPage } from './src/legal.js';
 import { landing } from './src/pages.js';
+import { ARTICLES, renderBody, blogOpen } from './src/blog.js';
 import { TEMPLATES, CATEGORIES, LEVELS, forLevel } from './src/content.js';
 import { validEmail, buildSql, hashToken } from './scripts/recovery-link.mjs';
 import { buildSql as fbSql, report as fbReport } from './scripts/feedback-report.mjs';
@@ -143,7 +144,7 @@ ok(closed.includes('準備中') && !closed.includes('月額プランに申し込
 env.LP_PUBLIC = 'false';
 ok(!(await (await get('/')).text()).includes('月額プランに申し込む'), 'LP_PUBLIC=falseでもLPは出ない');
 env.LP_PUBLIC = 'true';
-ok((await (await get('/')).text()).includes('月額プランに申し込む'), 'LP_PUBLIC=trueならLPが表示される');
+ok((await (await get('/')).text()).includes('7日間の無料体験を始める'), 'LP_PUBLIC=trueならLPが表示される');
 delete env.LP_PUBLIC;
 ok((await get('/nope')).status === 404, '未定義のパスは404');
 
@@ -233,12 +234,30 @@ delete env.LEGAL_PUBLIC;
 delete env.LP_PUBLIC;
 
 // --- 請求の方式(7日間の無料体験のあと、月額1,980円。体験が終わった日から毎月同じ日に更新) ---
-const sub = await get('/subscribe');
+const sub = await get('/subscribe?plan=month');
 ok(sub.status === 303 && String(sub.headers.get('location')).startsWith('https://checkout.stripe.test/'), '申込ボタンはStripeの決済画面へ転送する');
 const sent = new URLSearchParams(lastCheckoutBody);
 ok(sent.get('subscription_data[trial_period_days]') === '7' && sent.get('payment_method_collection') === 'always' && !sent.has('subscription_data[billing_cycle_anchor]') && !sent.has('subscription_data[proration_behavior]'), 'Stripeに、7日間の無料体験を指定し、請求日の固定・日割りは送らない')
 ok(sent.get('managed_payments[enabled]') === 'false' && sent.get('mode') === 'subscription' && sent.get('custom_text[submit][message]').includes('1,980円'), 'Managed Paymentsは使わず、決済画面に体験後の請求を表示する')
 ok(sent.get('adaptive_pricing[enabled]') === 'false', '通貨の自動変換(Adaptive Pricing)を使わない=常に円で表示・請求する');
+
+// --- 年間プラン(月額と年間を選べる。年間は21,780円=1か月分お得) ---
+{
+  const choice = await get('/subscribe');
+  const ch = await choice.text();
+  ok(choice.status === 200 && ch.includes('月額で始める') && !ch.includes('年間で始める'), '年間の価格IDが未設定のあいだは、選択画面に月額だけが出る');
+  ok((await get('/subscribe?plan=year')).status === 200, '年間の価格IDが未設定なら、plan=year でも決済へは進まず、選択画面を出す');
+  env.STRIPE_PRICE_ID_YEAR = 'price_year_x';
+  const ch2 = await (await get('/subscribe?src=note')).text();
+  ok(ch2.includes('月額で始める') && ch2.includes('年間で始める') && ch2.includes('21,780円') && ch2.includes('href="/subscribe?plan=year&src=note"') && ch2.includes('href="/subscribe?plan=month&src=note"'), '選択画面: 月額と年間が並び、流入元(src)を引き継ぐ');
+  const yr = await get('/subscribe?plan=year&src=note');
+  const ys = new URLSearchParams(lastCheckoutBody);
+  ok(yr.status === 303 && ys.get('line_items[0][price]') === 'price_year_x' && ys.get('subscription_data[trial_period_days]') === '7' && ys.get('custom_text[submit][message]').includes('21,780円') && ys.get('metadata[plan]') === 'year', '年間: 年間の価格IDで、7日間の無料体験つきで、決済画面へ転送する');
+  await get('/subscribe?plan=month');
+  const ms = new URLSearchParams(lastCheckoutBody);
+  ok(ms.get('line_items[0][price]') === 'price_x' && ms.get('metadata[plan]') === 'month', '月額: これまでの価格IDで決済へ転送する');
+  delete env.STRIPE_PRICE_ID_YEAR;
+}
 
 // --- 集客の導線(流入元の目印・見本ページ・共有用のメタ情報) ---
 env.LP_PUBLIC = 'true';
@@ -259,13 +278,13 @@ ok(lpLegal.includes('お問い合わせ') && lpLegal.includes('/legal/terms'), '
 delete env.LEGAL_PUBLIC;
 delete env.LP_PUBLIC;
 ok((await get('/sample')).status === 404, 'LPが非公開のあいだは、見本ページも404');
-await get('/subscribe?src=note');
+await get('/subscribe?plan=month&src=note');
 ok(new URLSearchParams(lastCheckoutBody).get('metadata[src]') === 'note' && new URLSearchParams(lastCheckoutBody).get('subscription_data[metadata][src]') === 'note', '流入元(src)を、Stripeの決済と契約のメタデータに記録する');
-await get('/subscribe');
+await get('/subscribe?plan=month');
 ok(!new URLSearchParams(lastCheckoutBody).has('metadata[src]'), 'srcがなければ、メタデータは付けない');
-await get('/subscribe?src=BAD%20VALUE!');
+await get('/subscribe?plan=month&src=BAD%20VALUE!');
 ok(!new URLSearchParams(lastCheckoutBody).has('metadata[src]'), '不正なsrcは、Stripeに送らない');
-await get('/subscribe?src=Note');
+await get('/subscribe?plan=month&src=Note');
 ok(new URLSearchParams(lastCheckoutBody).get('metadata[src]') === 'note', 'srcは小文字にそろえる');
 
 // --- 審査指摘の反映(見本ページの運営者表示・条件の明記・流入元のポリシー記載) ---
@@ -675,18 +694,135 @@ const form = { level: 'junior', subject: '数学', grade: '2年', units: '一次
   ok((await (await worker.fetch(new Request('https://x.test/m/guide', { headers: { cookie: tmCookie } }), env)).text()).includes('ネットプリント'), '使い方ガイドに、持ち込み方の案内(学校の方針に従う)がある');
 }
 
-ok(termsPage(FULL, true, true).includes('最終改定日(施行日):2026年11月20日') && privacyPage(FULL, true, true).includes('最終改定日(施行日):2026年11月20日') && !legalMissing(COMPANY).includes('revisedDate'), '規約・プライバシーポリシーに、最終改定日(施行日)が出る');
+ok(termsPage(FULL, true, true).includes('最終改定日(施行日):2026年11月25日') && privacyPage(FULL, true, true).includes('最終改定日(施行日):2026年11月25日') && !legalMissing(COMPANY).includes('revisedDate'), '規約・プライバシーポリシーに、最終改定日(施行日)が出る');
 ok(privacyPage(FULL, true, true).includes('主に米国の事業者') && privacyPage(FULL, true, true).includes('日本の個人情報保護法とは異なります') && privacyPage(FULL, true, true).includes('Anthropic, PBC に送信するのは') && !privacyPage(FULL, true, false).includes('Anthropic, PBC に送信するのは'), 'プライバシーポリシー:委託先の所在国(米国)と制度の違いを書き、AI送信の注意はAIが有効なときだけ出る');
 {
   const lpOff = landing(true, '', true, false);
   const lpOn = landing(true, '', true, true);
-  const aiPart = lpOn.slice(lpOn.indexOf('テストのたたき台を作る(AI)'), lpOn.indexOf('<h2>使い方</h2>'));
+  const aiPart = lpOn.slice(lpOn.indexOf('テストのたたき台を作る(AI)'), lpOn.indexOf('<h2>使い方は3ステップ</h2>'));
   ok(!lpOff.includes('Anthropic') && !lpOff.includes('1か月に15回まで') && !lpOff.includes('テストのたたき台を作る(AI)'), 'LP:AIが無効のあいだは、AIの記載が出ない');
   ok(lpOn.includes('テストのたたき台を作る(AI)') && lpOn.includes('外部のAIサービス(Anthropic, PBC)に送信されます') && lpOn.includes('1か月に15回まで') && lpOn.includes('個人が分かる情報は、入力しないでください') && lpOn.includes('サーバーには保存しません'), 'LP:AI有効のとき、機能・外部AIへの送信・月15回・保存しないことが出る');
   ok(aiPart.includes('正しいとは限りません') && !/学校のパソコンで(も)?(使えます|使える)|必ず|時間が(○|\d+)?分?減|人の先生が使/.test(aiPart), 'LP:AIの節は、検算の限界を書き、断定(学校のPC・必ず・時間が減る・利用人数)をしない');
   ok(landing(false, '', true, true).includes('詳しくは、プライバシーポリシーをご覧ください') === false && lpOn.includes('詳しくは、プライバシーポリシーをご覧ください'), 'LP:法務ページが非公開のあいだは、ポリシーへの案内を出さない');
 }
 
+// --- LPのSEO(検索用の設定) ---
+{
+  env.LP_PUBLIC = 'true';
+  const lp = await (await get('/')).text();
+  const title = (lp.match(/<title>([^<]*)<\/title>/) || [])[1] || '';
+  const desc = (lp.match(/<meta name="description" content="([^"]*)">/) || [])[1] || '';
+  ok(title.includes('学級通信') && title.includes('テスト') && title.length <= 45, 'LPのSEO:題名に主要な検索語が入り、長すぎない');
+  ok(desc.length >= 60 && desc.length <= 130 && desc.includes('月額1,980円'), 'LPのSEO:説明文が適切な長さで、料金が入る');
+  ok(lp.includes('<link rel="canonical" href="https://x.test/">') && lp.includes('og:url') && !lp.includes('noindex'), 'LPのSEO:canonicalとog:urlがあり、noindexではない');
+  ok((lp.match(/<h1[ >]/g) || []).length === 1, 'LPのSEO:h1は1つだけ');
+  const lds = [...lp.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g)].map((m) => JSON.parse(m[1]));
+  const faq = lds.find((d) => d['@type'] === 'FAQPage');
+  ok(lds.length === 2 && faq && faq.mainEntity.length >= 3, 'LPのSEO:構造化データ(FAQ・運営者)が正しいJSONで入る');
+  const visible = lp.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, '');
+  ok(faq.mainEntity.every((q) => visible.includes(q.name) && visible.includes(q.acceptedAnswer.text)), 'LPのSEO:構造化データのQ&Aは、ページに見えている文と同じ(見えない内容を入れない)');
+  const smp = await (await get('/sample')).text();
+  ok(smp.includes('<link rel="canonical" href="https://x.test/sample">'), 'LPのSEO:見本ページにもcanonicalがある');
+  delete env.LP_PUBLIC;
+}
+
+// --- 先生向けの読みもの(ブログ) ---
+{
+  delete env.LP_PUBLIC; delete env.BLOG_PUBLIC;
+  ok((await get('/blog')).status === 404 && (await get('/blog/gakkyu-tsushin-kakidashi')).status === 404 && (await get('/sitemap.xml')).status === 404 && (await get('/robots.txt')).status === 404, 'BLOG_PUBLICが未設定なら、ブログ・sitemap・robotsは404');
+  env.BLOG_PUBLIC = 'true';
+  ok((await get('/blog')).status === 404, 'LP_PUBLICが未設定なら、BLOG_PUBLIC=trueでもブログは404(LPが準備中のまま記事だけ出さない)');
+  env.LP_PUBLIC = 'true'; env.BLOG_PUBLIC = 'false';
+  const lpNoBlog = await (await get('/')).text();
+  ok(!lpNoBlog.includes('先生向けの読みもの') && (await get('/blog')).status === 404, 'BLOG_PUBLIC=falseなら、LPに読みものの節は出ず、/blogは404');
+  env.BLOG_PUBLIC = 'true';
+  ok(blogOpen(env), 'blogOpen:2つがtrueで公開');
+  const lpBlog = await (await get('/')).text();
+  ok(lpBlog.includes('先生向けの読みもの') && ARTICLES.every((a) => lpBlog.includes(`href="/blog/${a.slug}"`)), 'LP:公開時は、読みものの節に全記事へのリンクが出る');
+  const idx = await get('/blog');
+  const idxHtml = await idx.text();
+  ok(idx.status === 200 && ARTICLES.every((a) => idxHtml.includes(a.title)) && !idxHtml.includes('noindex') && idxHtml.includes('rel="canonical" href="https://x.test/blog"'), '一覧:全記事が並び、noindexではなく、canonicalが付く');
+  for (const a of ARTICLES) {
+    const r = await get(`/blog/${a.slug}`);
+    const h = await r.text();
+    ok(r.status === 200 && h.includes(`<title>${a.title} | サクモン</title>`) && h.includes(`<meta name="description" content="${a.description}">`) && h.includes(`rel="canonical" href="https://x.test/blog/${a.slug}"`) && h.includes('application/ld+json') && !h.includes('noindex') && h.includes('href="/?src=blog"') && h.includes('href="/sample?src=blog"'), `記事${a.slug}:題名・説明文・canonical・構造化データ・LPと見本へのリンクがある`);
+    ok(a.description.length <= 130 && a.title.length <= 40, `記事${a.slug}:説明文と題名が長すぎない`);
+    ok(/^[a-z0-9-]{1,60}$/.test(a.slug) && ARTICLES.filter((b) => b.slug === a.slug).length === 1, `記事${a.slug}:URLの名前が正しく、重複しない`);
+    ok(!/学校のパソコンで(も)?(使えます|使える)|学校のPCで(も)?(使えます|使える)|時間が(半分|半減|\d+)|必ず(楽|早)/.test(a.body + a.cta), `記事${a.slug}:禁止している言い方(学校のPC・時間の効果)を使っていない`);
+    ok(!/<script|javascript:/i.test(a.body) , `記事${a.slug}:本文にスクリプトがない`);
+  }
+  ok((await get('/blog/not-exist')).status === 404, '存在しない記事は404');
+  const sm = await get('/sitemap.xml');
+  const smX = await sm.text();
+  ok(sm.status === 200 && smX.includes('<loc>https://x.test/</loc>') && smX.includes('<loc>https://x.test/blog</loc>') && ARTICLES.every((a) => smX.includes(`<loc>https://x.test/blog/${a.slug}</loc>`)) && !smX.includes('/m/') && !smX.includes('/subscribe'), 'sitemap:公開ページだけが載り、会員ページ・申込ページは載らない');
+  const rb = await (await get('/robots.txt')).text();
+  ok(rb.includes('Sitemap: https://x.test/sitemap.xml') && rb.includes('Disallow: /m') && rb.includes('Disallow: /subscribe'), 'robots:sitemapを示し、会員・申込ページは対象外にする');
+  ok(renderBody('<b>x</b>\n\n- a\n- b\n\n> 引用').includes('&lt;b&gt;x&lt;/b&gt;') && renderBody('[link](https://example.test/a)').includes('<a href="https://example.test/a" rel="noopener">link</a>') && !renderBody('[x](javascript:alert(1))').includes('<a '), '本文の変換:タグはエスケープされ、リンクはhttpsだけ許す');
+  delete env.LP_PUBLIC; delete env.BLOG_PUBLIC;
+}
+
+// 閲覧数の計測(visits.js)
+{
+  const { isCountedPath, isBot, refHostOf, jstDay, visitRow } = await import('./src/visits.js');
+  ok(isCountedPath('/') && isCountedPath('/sample') && isCountedPath('/blog') && isCountedPath('/blog/ensoku-annai-reibun') && !isCountedPath('/m') && !isCountedPath('/stripe/webhook') && !isCountedPath('/sitemap.xml'), '計測:LP・見本・ブログだけ数える');
+  ok(isBot('curl/8.19.0') && isBot('') && isBot('Mozilla/5.0 (compatible; Googlebot/2.1)') && !isBot('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/156.0 Safari/537.36'), '計測:ロボット・curlは数えず、普通のブラウザは数える');
+  ok(refHostOf('https://note.com/sakumon_sq/n/xx', 'sakumon.test') === 'note.com' && refHostOf('https://sakumon.test/blog', 'sakumon.test') === 'self' && refHostOf('', 'x') === '' && refHostOf('bad', 'x') === '', '計測:参照元はサイト名だけ');
+  ok(jstDay(Date.UTC(2026, 11, 7, 16, 0, 0)) === '2026-12-08', '計測:日付は日本時間');
+  const r = visitRow(new Request('https://sakumon.test/blog/a?src=Note&x=1', { headers: { referer: 'https://note.com/a' } }), new URL('https://sakumon.test/blog/a?src=Note&x=1'), Date.UTC(2026, 11, 7, 1, 0, 0));
+  ok(r.src === 'note' && r.ref === 'note.com' && r.path === '/blog/a' && r.day === '2026-12-07', '計測:流入元・参照元・ページ・日を取り出す');
+  const stored = [];
+  const envV = { ...env, LP_PUBLIC: 'true', BLOG_PUBLIC: 'true', LEGAL_PUBLIC: 'false' };
+  const waits = [];
+  const ctx = { waitUntil: (p) => waits.push(p) };
+  const dbSpy = { prepare: (q) => ({ bind: (...a) => ({ run: async () => { stored.push([q, a]); } }) }) };
+  await worker.fetch(new Request('https://sakumon.test/?src=note', { headers: { 'user-agent': 'Mozilla/5.0 Chrome/156.0' } }), { ...envV, DB: dbSpy }, ctx);
+  await worker.fetch(new Request('https://sakumon.test/', { headers: { 'user-agent': 'curl/8' } }), { ...envV, DB: dbSpy }, ctx);
+  await Promise.all(waits);
+  ok(stored.length === 1 && stored[0][1][1] === 'note' && stored[0][1][2] === '/', '計測:普通のブラウザのLPだけ1回数える(curlは数えない)');
+  const dbFail = { prepare: () => { throw new Error('no table'); } };
+  const resF = await worker.fetch(new Request('https://sakumon.test/', { headers: { 'user-agent': 'Mozilla/5.0 Chrome/156.0' } }), { ...envV, DB: dbFail }, ctx);
+  ok(resF.status === 200, '計測:数えるのに失敗してもページは表示される');
+}
+
+
+// ---- お問い合わせフォーム(サクモン内。HPのフォームには出さない) ----
+{
+  const prevLp = env.LP_PUBLIC; env.LP_PUBLIC = 'true';
+  const prevFetch = globalThis.fetch; const inqMails = [];
+  globalThis.fetch = async (u, init) => { if (String(u) === 'https://api.resend.com/emails') { inqMails.push(JSON.parse(init.body)); return new Response('{}', { status: 200 }); } return new Response('{}', { status: 404 }); };
+  const page = await (await get('/contact')).text();
+  ok(page.includes('name="email"') && page.includes('name="message"') && page.includes('action="/contact"'), 'お問い合わせ:フォームが表示される');
+  ok(!page.includes('social-quality.com/%E3%81%8A'), 'お問い合わせ:HPのフォームへのリンクは出ない');
+  const lp = await (await get('/')).text();
+  ok(!lp.includes('www.social-quality.com/%E3%81%8A%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B'), 'お問い合わせ:LPのリンクはHPのフォームへ出ない');
+  const post = (fields, headers = {}) => worker.fetch(new Request('https://x.test/contact', { method: 'POST', headers, body: new URLSearchParams(fields) }), env);
+  const good = { name: 'テスト太郎', email: 'Teacher@Example.com', kind: 'サクモンの使い方について', message: '使い方を教えてください。' };
+  const bad = await post({ ...good, email: 'xx' });
+  ok(bad.status === 400 && (await bad.text()).includes('メールアドレスを、正しく入力'), 'お問い合わせ:メールアドレスが正しくないと戻される');
+  const bad2 = await post({ ...good, kind: 'へんな用件' });
+  ok(bad2.status === 400, 'お問い合わせ:選択肢にないご用件は受け付けない');
+  const other = await post(good, { origin: 'https://evil.test' });
+  ok(other.status === 404, 'お問い合わせ:他のサイトからの送信は受け付けない');
+  const hp = await post({ ...good, website: 'http://spam.test' });
+  ok(hp.status === 200 && (await env.DB.prepare('SELECT COUNT(*) AS n FROM inquiries').first()).n === 0, 'お問い合わせ:見えない欄が埋まっていたら保存しない');
+  const mails0 = inqMails.length;
+  const res = await post(good);
+  ok(res.status === 200 && (await res.text()).includes('受け付けました'), 'お問い合わせ:送信できる');
+  const row = await env.DB.prepare('SELECT * FROM inquiries').first();
+  ok(row && row.email === 'teacher@example.com' && row.name === 'テスト太郎', 'お問い合わせ:DBに保存される(メールは小文字にそろえる)');
+  ok(inqMails.length === mails0, 'お問い合わせ:CONTACT_TO が無いときは、メールを送らない');
+  env.CONTACT_TO = 'owner@example.test';
+  const r2 = await post({ ...good, message: 'もう1件、お願いします。' });
+  const notice = inqMails[inqMails.length - 1];
+  ok(notice && notice.to[0] === 'owner@example.test' && notice.reply_to === 'teacher@example.com' && notice.text.includes('もう1件'), 'お問い合わせ:CONTACT_TO があれば、運営にメールで知らせ、返信は相手に届く');
+  delete env.CONTACT_TO;
+  await post(good);
+  const lim = await post(good);
+  ok(lim.status === 429, 'お問い合わせ:同じアドレスは1日3件まで');
+  env.LP_PUBLIC = 'false';
+  ok((await get('/contact')).status === 404, 'お問い合わせ:LPが非公開なら出ない');
+  env.LP_PUBLIC = prevLp; globalThis.fetch = prevFetch;
+}
 globalThis.fetch = realFetch;
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -1,6 +1,12 @@
 name = "sakumon"
 main = "src/worker.js"
+workers_dev = true
 compatibility_date = "2026-01-01"
+
+# 独自のアドレス(サブドメイン)。workers.dev のアドレスも動く(Stripeのwebhookは workers.dev のままでよい)
+routes = [
+  { pattern = "sakumon.social-quality.com", custom_domain = true }
+]
 
 # database_id は `npx wrangler d1 create sakumon` の出力で置き換える
 [[d1_databases]]
@@ -10,13 +16,21 @@ database_id = "2f6654aa-7b10-463b-ad6e-e441e42dd771"
 
 # LPの公開スイッチ。承認・監査が済むまで "false"(トップは「準備中」を表示)
 [vars]
-LP_PUBLIC = "false"
+LP_PUBLIC = "true"
 # 法務ページ(特商法・規約・プライバシー)の公開スイッチ。"true" でも、src/company.js に空欄があるあいだは404のまま
-LEGAL_PUBLIC = "false"
+LEGAL_PUBLIC = "true"
+# 先生向けの読みもの(/blog)・sitemap.xml・robots.txt の公開スイッチ。LP_PUBLIC も "true" のときだけ出る。承認が済むまで "false"
+BLOG_PUBLIC = "true"
 # テストのたたき台づくり(AI版)のスイッチ。オンにするのは、README「テストのたたき台づくり」の手順の最後(DBの表の追加 → 法務の審査 → APIキーの登録 のあと)。
 # オンにするときだけ、次の行の先頭の # を外して deploy する。ANTHROPIC_API_KEY が無いあいだは、"true" でも機能は動かない(404)。
 TESTMAKER_ENABLED = "true"
+# 年間プラン(21,780円/年・税込)のStripe価格ID。秘密ではない(2026-12-28)
+STRIPE_PRICE_ID_YEAR = "price_1UrXgeFriZp4SUisKhym7ZnV"
 # TESTMAKER_MODEL = "claude-sonnet-5-5"   # 任意。モデルを変えるとき
+
+# 独自のアドレス(サブドメイン)。2026-11-23 オーナー決定「サブドメインでよい・まだ反映しない」。
+# 公開の直前に、次の3行の先頭の # を外して deploy する(social-quality.com のDNSはCloudflare管理。追加料金は未確認)。
+# 反映後も、workers.dev のアドレスは動く(Stripeのwebhookは workers.dev のままでよい)。
 
 # 秘密情報は wrangler secret put で登録する(ここには書かない)
 #   STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_ID

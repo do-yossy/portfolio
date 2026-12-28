@@ -1,13 +1,15 @@
 import { verifySignature, createCheckoutSession, getCheckoutSession, createPortalSession } from './stripe.js';
 import {
   upsertMember, insertMemberIfAbsent, setStatus, recordEvent, forgetEvent, isActive,
-  newToken, claimCheckout, createSession, findBySession, consumeRecoveryLink, saveFeedback,
+  newToken, claimCheckout, createSession, findBySession, consumeRecoveryLink, saveFeedback, saveInquiry,
 } from './db.js';
 import { TEMPLATES, LEVELS, findTemplate } from './content.js';
-import { layout, html, landing, samplePage, SAMPLE_ID, mailLoginOn, loginOffPage, guidePage, recoverPage, recoverFailPage, comingSoonPage, successPage, claimedPage, pendingPage, SCHOOL_LEVELS, ROLES, feedbackPage, feedbackThanksPage, memberPage, templatePage, inactivePage, notFound, loginPage, codePage } from './pages.js';
-import { issueCode, verifyCode, sendCodeMail, normalizeEmail } from './login.js';
+import { contactPage, contactThanksPage, INQUIRY_KINDS, layout, html, landing, samplePage, SAMPLE_ID, mailLoginOn, loginOffPage, guidePage, recoverPage, recoverFailPage, comingSoonPage, successPage, claimedPage, pendingPage, planChoicePage, SCHOOL_LEVELS, ROLES, feedbackPage, feedbackThanksPage, memberPage, templatePage, inactivePage, notFound, loginPage, codePage } from './pages.js';
+import { issueCode, verifyCode, sendCodeMail, sendInquiryNotice, looksLikeEmail, normalizeEmail } from './login.js';
 import { testmakerOn, parseInput, runTestMaker, usedThisMonth, jstMonth, testFormPage, testResultPage, MONTHLY_LIMIT, parseEditedTest, docxFileName, parseRating, saveRating, testPrintPage } from './testmaker.js';
 import { buildTestDocx } from './docx.js';
+import { isCountedPath, isBot, visitRow, recordVisit } from './visits.js';
+import { blogOpen, ARTICLES, findArticle, blogIndexPage, articlePage, sitemapXml, robotsTxt } from './blog.js';
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
@@ -94,6 +96,22 @@ async function webhook(request, env) {
 }
 
 export default {
+  // 閲覧数を数える(ロボット・確認用アクセスは除く)。数えるのに失敗しても、ページの表示には影響させない
+  async fetch(request, env, ctx) {
+    const res = await handle(request, env);
+    try {
+      const url = new URL(request.url);
+      if (request.method === 'GET' && res.status === 200 && env.DB && ctx && isCountedPath(url.pathname) && !isBot(request.headers.get('user-agent'))) {
+        ctx.waitUntil(recordVisit(env.DB, visitRow(request, url, Date.now())).catch(() => {}));
+      }
+    } catch {}
+    return res;
+  },
+};
+
+const handle = (request, env) => handlerObj.fetch(request, env);
+
+const handlerObj = {
   async fetch(request, env) {
     const url = new URL(request.url);
     const { pathname } = url;
@@ -101,11 +119,41 @@ export default {
 
     if (pathname === '/stripe/webhook' && method === 'POST') return webhook(request, env);
     // LPは、オーナーの承認と監査役のレビューが済むまで非公開。公開するときは wrangler.toml の LP_PUBLIC を "true" にする
-    if (pathname === '/' && method === 'GET') return html(env.LP_PUBLIC === 'true' ? landing(legalOpen(env), srcOf(url), mailLoginOn(env), testmakerOn(env)) : comingSoonPage());
+    if (pathname === '/' && method === 'GET') return html(env.LP_PUBLIC === 'true' ? landing(legalOpen(env), srcOf(url), mailLoginOn(env), testmakerOn(env), blogOpen(env) ? ARTICLES : [], url.origin) : comingSoonPage());
+
+    // お問い合わせフォーム(LPと同じく、LP_PUBLIC が "true" のときだけ)。内容はDBに保存し、CONTACT_TO があればメールでも知らせる
+    if (pathname === '/contact' && (method === 'GET' || method === 'POST')) {
+      if (env.LP_PUBLIC !== 'true') return notFound();
+      if (method === 'GET') return html(contactPage());
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) return notFound();
+      const form = await request.formData().catch(() => null);
+      const text = (k, max) => String((form && form.get(k)) || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
+      if (text('website', 100)) return html(contactThanksPage()); // 自動投稿の対策。見えない欄に入っていたら、受け付けたふりをして保存しない
+      const kept = { name: text('name', 60), email: normalizeEmail(text('email', 254)), kind: text('kind', 60), message: text('message', 2000) };
+      if (!kept.name) return html(contactPage('お名前を入力してください。', kept), 400);
+      if (!looksLikeEmail(kept.email)) return html(contactPage('メールアドレスを、正しく入力してください。', kept), 400);
+      if (!INQUIRY_KINDS.includes(kept.kind)) return html(contactPage('ご用件を選んでください。', kept), 400);
+      if (kept.message.length < 5) return html(contactPage('お問い合わせの内容を入力してください。', kept), 400);
+      const saved = await saveInquiry(env.DB, kept);
+      if (saved === 'limit') return html(contactPage('本日は、これ以上お送りできません。明日以降に、もう一度お試しください。', kept), 429);
+      try { await sendInquiryNotice(env, kept); } catch {}
+      return html(contactThanksPage());
+    }
 
     // ひな形の見本(申し込む前に見られる)。LPと同じく、LP_PUBLIC が "true" のときだけ出す
     if (pathname === '/sample' && method === 'GET') {
-      return env.LP_PUBLIC === 'true' ? html(samplePage(findTemplate(SAMPLE_ID), srcOf(url), legalOpen(env))) : notFound();
+      return env.LP_PUBLIC === 'true' ? html(samplePage(findTemplate(SAMPLE_ID), srcOf(url), legalOpen(env), url.origin)) : notFound();
+    }
+
+    // 先生向けの読みもの(ブログ)と、検索用のファイル。BLOG_PUBLIC と LP_PUBLIC が両方 "true" のときだけ出す(それ以外は404)
+    if (method === 'GET' && (pathname === '/blog' || pathname.startsWith('/blog/') || pathname === '/sitemap.xml' || pathname === '/robots.txt')) {
+      if (!blogOpen(env)) return notFound();
+      if (pathname === '/blog') return html(blogIndexPage(url.origin, legalOpen(env)));
+      if (pathname === '/sitemap.xml') return new Response(sitemapXml(url.origin), { headers: { 'Content-Type': 'application/xml; charset=utf-8' } });
+      if (pathname === '/robots.txt') return new Response(robotsTxt(url.origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      const art = findArticle(pathname.slice('/blog/'.length));
+      return art ? html(articlePage(art, url.origin, legalOpen(env), testmakerOn(env))) : notFound();
     }
 
     // 法務ページ。LEGAL_PUBLIC が "true" で、会社情報の必須項目がすべて埋まっているときだけ公開する(空欄があれば404)
@@ -113,8 +161,15 @@ export default {
     if (legalPage && method === 'GET') return legalOpen(env) ? html(legalPage(COMPANY, mailLoginOn(env), testmakerOn(env))) : notFound();
 
     if (pathname === '/subscribe' && method === 'GET') {
-      const s = await createCheckoutSession(env, url.origin, Date.now(), srcOf(url));
-      return redirect(s.url);
+      // ?plan=month|year を指定すれば、そのままStripeの決済画面へ。指定がなければ、月額・年間を選ぶ画面を出す
+      // (年間の価格ID STRIPE_PRICE_ID_YEAR が設定されていないあいだは、年間は選べない)
+      const yearOn = !!env.STRIPE_PRICE_ID_YEAR;
+      const plan = url.searchParams.get('plan');
+      if (plan === 'month' || (plan === 'year' && yearOn)) {
+        const s = await createCheckoutSession(env, url.origin, Date.now(), srcOf(url), plan);
+        return redirect(s.url);
+      }
+      return html(planChoicePage(srcOf(url), yearOn));
     }
 
     // 申込完了。会員証(Cookie)を渡せるのは、1回の申込につき最初の1回だけ

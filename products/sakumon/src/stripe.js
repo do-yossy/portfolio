@@ -49,22 +49,28 @@ async function api(env, method, path, params) {
 // ---- 請求の方式: 7日間の無料体験のあと、月額1,980円(税込)。お申し込みから7日後から、毎月同じ日に自動で更新 ----
 // 以前の「申込月は日割り・毎月1日に更新」は、無料体験と合わせられないため、やめた(2026-11-16 代表決定)
 export const TRIAL_DAYS = 7;
-const TRIAL_NOTE = `${TRIAL_DAYS}日間の無料体験のあと、月額1,980円(税込)が自動で請求され、以後、毎月自動で更新されます。最初の請求は、お申し込みから7日後(お申し込みと同じ時刻)です。確実に避けるには、前日までに、お申し込み後の会員ページから解約してください。`;
+// プラン: month=月額1,980円 / year=年間21,780円(1,980円×11か月分=1か月分お得)。どちらも7日間の無料体験つき(2026-12-28 年間プラン追加)
+export const PLANS = ['month', 'year'];
+const trialNote = (plan) => plan === 'year'
+  ? `${TRIAL_DAYS}日間の無料体験のあと、年額21,780円(税込)が自動で請求され、以後、1年ごとに自動で更新されます。最初の請求は、お申し込みから7日後(お申し込みと同じ時刻)です。確実に避けるには、前日までに、お申し込み後の会員ページから解約してください。`
+  : `${TRIAL_DAYS}日間の無料体験のあと、月額1,980円(税込)が自動で請求され、以後、毎月自動で更新されます。最初の請求は、お申し込みから7日後(お申し込みと同じ時刻)です。確実に避けるには、前日までに、お申し込み後の会員ページから解約してください。`;
 
-export function createCheckoutSession(env, origin, nowMs = Date.now(), src = '') {
+export function createCheckoutSession(env, origin, nowMs = Date.now(), src = '', plan = 'month') {
   const params = {
     mode: 'subscription',
     'subscription_data[trial_period_days]': String(TRIAL_DAYS),
     payment_method_collection: 'always',
-    'custom_text[submit][message]': TRIAL_NOTE,
+    'custom_text[submit][message]': trialNote(plan),
     // 会社が販売者として売る前提(特商法表記)。Managed Payments(Stripeが販売者)は使わない
     'managed_payments[enabled]': 'false',
     // 閲覧者の国に合わせた通貨の自動変換(Adaptive Pricing)は使わない。常に円(1,980円も円)で表示・請求する
     'adaptive_pricing[enabled]': 'false',
-    'line_items[0][price]': env.STRIPE_PRICE_ID,
+    'line_items[0][price]': plan === 'year' ? env.STRIPE_PRICE_ID_YEAR : env.STRIPE_PRICE_ID,
     'line_items[0][quantity]': '1',
     success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/`,
+    'metadata[plan]': plan,
+    'subscription_data[metadata][plan]': plan,
   };
   // 流入元(note・threads など)を、契約に記録する。個人を特定する情報は入れない
   if (src) {

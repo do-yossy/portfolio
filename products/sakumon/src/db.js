@@ -106,3 +106,14 @@ export async function saveFeedback(db, customer, f) {
     .run();
   return true;
 }
+
+// お問い合わせを保存する。同じメールアドレスは1日3件、全体で1日50件まで。保存できたら 'ok'、上限なら 'limit'
+export async function saveInquiry(db, q) {
+  const since = now() - 86400;
+  const mine = await db.prepare('SELECT COUNT(*) AS n FROM inquiries WHERE email = ? AND created_at > ?').bind(q.email, since).first();
+  if (mine && mine.n >= 3) return 'limit';
+  const all = await db.prepare('SELECT COUNT(*) AS n FROM inquiries WHERE created_at > ?').bind(since).first();
+  if (all && all.n >= 50) return 'limit';
+  await db.prepare('INSERT INTO inquiries (name, email, kind, message, created_at) VALUES (?, ?, ?, ?, ?)').bind(q.name, q.email, q.kind, q.message, now()).run();
+  return 'ok';
+}

@@ -82,3 +82,27 @@ CREATE TABLE IF NOT EXISTS test_usage (
   out_tokens INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (customer_id, ym)
 );
+
+-- LP・見本・ブログの閲覧数(ロボット・確認用アクセスを除く)。日(日本時間)・流入元(?src=)・ページ・参照元サイト・国ごとの回数だけを持つ。個人を特定する情報は持たない
+-- 本番に適用するとき: npx.cmd wrangler d1 execute sakumon --remote --file=schema.sql(冪等)。表が無いあいだは、数えずにそのまま動く
+CREATE TABLE IF NOT EXISTS page_views (
+  day TEXT NOT NULL,
+  src TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL,
+  ref TEXT NOT NULL DEFAULT '',
+  country TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, src, path, ref, country)
+);
+
+-- お問い合わせフォームの受け付け(2026-12-26)。お名前・メールアドレス・内容は、お返事のためだけに使う。連投は、同じメールアドレスで1日3件、全体で1日50件までにする
+CREATE TABLE IF NOT EXISTS inquiries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS inquiries_created ON inquiries (created_at);

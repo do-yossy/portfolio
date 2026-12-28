@@ -92,3 +92,20 @@ export async function sendCodeMail(env, email, code) {
   });
   if (!res.ok) throw new Error(`mail send failed: ${res.status}`);
 }
+
+// お問い合わせが届いたことを、運営(CONTACT_TO)にメールで知らせる。送り先かメール設定が無いときは何もしない(DBには保存済み)
+export async function sendInquiryNotice(env, q) {
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM || !env.CONTACT_TO) return false;
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: env.MAIL_FROM,
+      to: [env.CONTACT_TO],
+      reply_to: q.email,
+      subject: `【サクモン】お問い合わせ(${q.kind})`,
+      text: `サクモンのお問い合わせフォームに、ご連絡がありました。このメールに返信すると、お客様のアドレスに届きます。\n\nお名前: ${q.name}\nメールアドレス: ${q.email}\nご用件: ${q.kind}\n\n${q.message}\n`,
+    }),
+  });
+  return res.ok;
+}

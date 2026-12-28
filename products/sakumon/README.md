@@ -14,6 +14,7 @@
 
 - 公開 URL: https://sakumon.sakumon-app.workers.dev (Cloudflare Workers 無料枠。アカウントの workers.dev サブドメインを `sakumon-app` に変更済み)
 - **LP(トップページ)は非公開。** `wrangler.toml` の `LP_PUBLIC = "false"` の間、トップは「準備中」を表示する。オーナーの承認と監査役のレビューが済んだら `"true"` にして `npx wrangler deploy`(`/subscribe` `/login` `/m` は直接URLで動く)
+- **先生向けの読みもの(ブログ)は非公開。** `src/blog.js` に記事を書く(題名・説明文・本文・LPへの案内)。`wrangler.toml` の `BLOG_PUBLIC = "true"` かつ `LP_PUBLIC = "true"` のときだけ、`/blog`・`/blog/<記事名>`・`/sitemap.xml`・`/robots.txt` が出て、LPに「先生向けの読みもの」の節が出る(それ以外は404)。記事を足すときは、効果の数字・「学校のPCで使えます」を書かない(テストで検査)。公開するときは、記事の掲載日と、公開後にGoogle Search Consoleへ sitemap.xml を登録する
 - D1 データベース `sakumon` 作成済み・`schema.sql` 適用済み(`wrangler.toml` に database_id 記載)
 - **確認コードのメールは、まだ送れない。** `RESEND_API_KEY`(秘密)と `MAIL_FROM`(変数)が未設定。下の「メール送信の設定」を参照
 - **Stripe は未接続。** `/subscribe`(申込)は、Secrets が未登録の間は失敗する
